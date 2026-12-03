@@ -1,7 +1,6 @@
-
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import {
   AudioLines,
@@ -12,64 +11,134 @@ import {
   Clock3,
   FileText,
   LayoutDashboard,
-  Mic,
   MoreHorizontal,
   Plus,
   Search,
   Settings,
   Sparkles,
-  Users,
   Video,
 } from "lucide-react";
 
-const meetings = [
-  {
-    title: "Product Strategy & Roadmap",
-    date: "Today, 10:30 AM",
-    duration: "42 min",
-    people: 4,
-    category: "Work",
-    color: "bg-violet-500/15 text-violet-300",
-  },
-  {
-    title: "Weekly Team Standup",
-    date: "Yesterday, 2:00 PM",
-    duration: "28 min",
-    people: 6,
-    category: "Team",
-    color: "bg-blue-500/15 text-blue-300",
-  },
-  {
-    title: "Client Onboarding Discussion",
-    date: "Nov 27, 11:00 AM",
-    duration: "56 min",
-    people: 3,
-    category: "Client",
-    color: "bg-emerald-500/15 text-emerald-300",
-  },
-  {
-    title: "Marketing Campaign Review",
-    date: "Nov 26, 4:30 PM",
-    duration: "35 min",
-    people: 5,
-    category: "Work",
-    color: "bg-orange-500/15 text-orange-300",
-  },
-];
+type Meeting = {
+  id: string;
+  title: string;
+  transcript: string;
+  meeting_notes: {
+    meeting_summary?: string;
+  };
+  source: string;
+  duration_seconds: number;
+  created_at: string;
+};
+
+function formatDuration(seconds: number): string {
+  if (!seconds || seconds <= 0) return "0m";
+  const hrs = Math.floor(seconds / 3600);
+  const mins = Math.floor((seconds % 3600) / 60);
+  return hrs > 0 ? `${hrs}h ${mins}m` : `${mins}m`;
+}
+
+function formatDate(isoString: string): string {
+  const date = new Date(isoString);
+  if (Number.isNaN(date.getTime())) return isoString;
+  return date.toLocaleDateString("en-US", {
+    month: "short",
+    day: "numeric",
+    year: "numeric",
+  });
+}
 
 export default function Home() {
   const router = useRouter();
   const [search, setSearch] = useState("");
   const [activeNav, setActiveNav] = useState("Overview");
   const [notice, setNotice] = useState("");
+  const [meetings, setMeetings] = useState<Meeting[]>([]);
+  const [loadingMeetings, setLoadingMeetings] = useState(true);
+  const [meetingError, setMeetingError] = useState("");
+
+  useEffect(() => {
+    const fetchMeetings = async () => {
+      try {
+        setLoadingMeetings(true);
+        setMeetingError("");
+
+        const response = await fetch("http://127.0.0.1:8000/api/meetings");
+
+        if (!response.ok) {
+          throw new Error("Could not fetch meetings.");
+        }
+
+        const data = await response.json();
+        setMeetings(data.meetings || []);
+      } catch (error) {
+        console.error("Dashboard meetings error:", error);
+        setMeetingError(
+          error instanceof Error ? error.message : "Something went wrong."
+        );
+      } finally {
+        setLoadingMeetings(false);
+      }
+    };
+
+    fetchMeetings();
+  }, []);
 
   const filteredMeetings = useMemo(
     () =>
       meetings.filter((meeting) =>
         meeting.title.toLowerCase().includes(search.toLowerCase())
       ),
-    [search]
+    [meetings, search]
   );
+  const formatMeetingDate = (date: string) => {
+  return new Date(date).toLocaleString("en-IN", {
+    day: "numeric",
+    month: "short",
+    year: "numeric",
+    hour: "2-digit",
+    minute: "2-digit",
+  });
+};
+
+const formatDuration = (seconds: number) => {
+  const minutes = Math.floor(seconds / 60);
+  const remainingSeconds = seconds % 60;
+
+  return `${minutes}m ${remainingSeconds}s`;
+};
+
+  const stats = useMemo(() => {
+    const totalSeconds = meetings.reduce(
+      (acc, m) => acc + (m.duration_seconds || 0),
+      0
+    );
+    const totalHours = (totalSeconds / 3600).toFixed(1);
+    const notesCount = meetings.filter(
+      (m) => Boolean(m.meeting_notes?.meeting_summary)
+    ).length;
+
+    return [
+      {
+        label: "Total meetings",
+        value: String(meetings.length),
+        detail: "Across your workspace",
+        icon: Video,
+      },
+      {
+        label: "Hours recorded",
+        value: totalHours,
+        detail: "Time saved with Vinxa",
+        icon: Clock3,
+      },
+      {
+        label: "AI notes generated",
+        value: String(notesCount),
+        detail: "Ready to revisit",
+        icon: Sparkles,
+      },
+    ];
+  }, [meetings]);
 
   return (
     <main className="min-h-screen bg-[#09090b] text-zinc-100">
@@ -95,7 +164,7 @@ export default function Home() {
           <nav className="space-y-1">
             {[
               { name: "Overview", icon: LayoutDashboard },
-              { name: "My Meetings", icon: Video },
+              { name: "My Meetings", icon: Video, path: "/history" },
               { name: "AI Notes", icon: FileText },
               { name: "Calendar", icon: CalendarDays },
             ].map((item) => {
@@ -105,7 +174,12 @@ export default function Home() {
               return (
                 <button
                   key={item.name}
-                  onClick={() => setActiveNav(item.name)}
+                  onClick={() => {
+                    setActiveNav(item.name);
+                    if (item.path) {
+                      router.push(item.path);
+                    }
+                  }}
                   className={`flex w-full items-center gap-3 rounded-xl px-3 py-3 text-sm transition ${
                     active
                       ? "bg-violet-500/10 text-violet-300"
@@ -179,12 +253,12 @@ export default function Home() {
             </div>
 
             <button
-  onClick={() => router.push("/recording")}
-  className="flex items-center justify-center gap-2 rounded-xl bg-violet-500 px-5 py-3 text-sm font-semibold text-white shadow-lg shadow-violet-500/10 transition hover:bg-violet-400"
->
-  <Plus size={18} />
-  Start Recording
-</button>
+              onClick={() => router.push("/recording")}
+              className="flex items-center justify-center gap-2 rounded-xl bg-violet-500 px-5 py-3 text-sm font-semibold text-white shadow-lg shadow-violet-500/10 transition hover:bg-violet-400"
+            >
+              <Plus size={18} />
+              Start Recording
+            </button>
           </div>
 
           {notice && (
@@ -201,26 +275,7 @@ export default function Home() {
 
           {/* Stats */}
           <div className="mb-10 grid gap-4 sm:grid-cols-3">
-            {[
-              {
-                label: "Total meetings",
-                value: "24",
-                detail: "Across your workspace",
-                icon: Video,
-              },
-              {
-                label: "Hours recorded",
-                value: "18.5",
-                detail: "Time saved with Vinxa",
-                icon: Clock3,
-              },
-              {
-                label: "AI notes generated",
-                value: "21",
-                detail: "Ready to revisit",
-                icon: Sparkles,
-              },
-            ].map((stat) => {
+            {stats.map((stat) => {
               const Icon = stat.icon;
               return (
                 <div
@@ -271,11 +326,19 @@ export default function Home() {
           <div>
             <div className="mb-5 flex flex-col justify-between gap-4 sm:flex-row sm:items-center">
               <div>
-                <h3 className="text-lg font-semibold">Recent meetings</h3>
-                <p className="mt-1 text-sm text-zinc-500">
-                  Your latest conversations in one place.
-                </p>
-              </div>
+  <h3 className="text-lg font-semibold">Recent meetings</h3>
+  <p className="mt-1 text-sm text-zinc-500">
+    Your latest conversations in one place.
+  </p>
+</div>
+
+<button
+  onClick={() => router.push("/history")}
+  className="flex items-center gap-2 text-sm font-medium text-violet-300 transition hover:text-violet-200"
+>
+  View all meetings
+  <ArrowUpRight size={16} />
+</button>
               <div className="relative">
                 <Search
                   size={16}
@@ -291,12 +354,21 @@ export default function Home() {
             </div>
 
             <div className="overflow-hidden rounded-2xl border border-white/[0.07] bg-[#111114]">
-              {filteredMeetings.length > 0 ? (
-                filteredMeetings.map((meeting, index) => (
-                  <div
-                    key={meeting.title}
-                    className={`flex flex-col justify-between gap-4 px-5 py-5 transition hover:bg-white/[0.025] sm:flex-row sm:items-center ${
-                      index !== filteredMeetings.length - 1
+              {loadingMeetings ? (
+                <p className="px-5 py-10 text-center text-sm text-zinc-500">
+                  Loading meetings...
+                </p>
+              ) : meetingError ? (
+                <p className="px-5 py-10 text-center text-sm text-red-400">
+                  {meetingError}
+                </p>
+              ) : filteredMeetings.length > 0 ? (
+                filteredMeetings.slice(0, 5).map((meeting, index) => (
+                  <button
+                    key={meeting.id}
+                    onClick={() => router.push(`/history/${meeting.id}`)}
+                    className={`flex w-full flex-col justify-between gap-4 px-5 py-5 text-left transition hover:bg-white/[0.025] sm:flex-row sm:items-center ${
+                      index !== Math.min(filteredMeetings.length, 5) - 1
                         ? "border-b border-white/[0.06]"
                         : ""
                     }`}
@@ -305,38 +377,36 @@ export default function Home() {
                       <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-violet-500/10 text-violet-300">
                         <AudioLines size={20} />
                       </div>
-                      <div>
-                        <p className="text-sm font-medium">{meeting.title}</p>
+
+                      <div className="min-w-0">
+                        <p className="truncate text-sm font-medium">{meeting.title}</p>
                         <p className="mt-1 text-xs text-zinc-500">
-                          {meeting.date}
+                          {formatDate(meeting.created_at)}
                         </p>
                       </div>
                     </div>
 
                     <div className="flex items-center gap-5 pl-14 sm:pl-0">
-                      <span
-                        className={`rounded-lg px-2.5 py-1 text-xs ${meeting.color}`}
-                      >
-                        {meeting.category}
-                      </span>
+                      {meeting.source && (
+                        <span className="rounded-lg bg-violet-500/10 px-2.5 py-1 text-xs capitalize text-violet-300">
+                          {meeting.source}
+                        </span>
+                      )}
+
                       <span className="flex items-center gap-1.5 text-xs text-zinc-500">
-                        <Clock3 size={14} /> {meeting.duration}
+                        <Clock3 size={14} />
+                        {formatDuration(meeting.duration_seconds)}
                       </span>
-                      <span className="flex items-center gap-1.5 text-xs text-zinc-500">
-                        <Users size={14} /> {meeting.people}
-                      </span>
-                      <button
-                        aria-label={`More options for ${meeting.title}`}
-                        className="text-zinc-600 hover:text-white"
-                      >
-                        <MoreHorizontal size={19} />
-                      </button>
+
+                      <ArrowUpRight size={17} className="text-zinc-500" />
                     </div>
-                  </div>
+                  </button>
                 ))
               ) : (
                 <p className="px-5 py-10 text-center text-sm text-zinc-500">
-                  No meetings match your search.
+                  {meetings.length === 0
+                    ? "No meetings recorded yet."
+                    : "No meetings match your search."}
                 </p>
               )}
             </div>
